@@ -1,0 +1,13 @@
+.home/
+node_modules/
+dist/
+.pnpm-store/
+*.log
+.DS_Store
+.idea/
+.vscode/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+e2e/videos/out/
+e2e/checks/out/
