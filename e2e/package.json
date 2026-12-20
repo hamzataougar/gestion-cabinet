@@ -1,0 +1,12 @@
+{
+  "name": "@tabibpro/e2e",
+  "private": true,
+  "type": "module",
+  "description": "Vidéos de démonstration et parcours de bout en bout (Playwright)",
+  "scripts": {
+    "videos": "node videos/run.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.49.1"
+  }
+}
