@@ -71,8 +71,8 @@ it('recharge les crédits, renouvelle le forfait et suspend un cabinet', functio
     expect(DB::table('credit_transactions')->where('cabinet_id', $this->a->cabinet->id)->count())->toBe(2);
 
     $ends = $this->postJson("/api/admin/cabinets/$ulid/renew", ['months' => 12])->assertOk()->json('ends_on');
-    expect($ends)->toBe(today()->addMonths(12)->toDateString());
-    expect($this->postJson("/api/admin/cabinets/$ulid/renew", ['months' => 12])->json('ends_on'))->toBe(today()->addMonths(24)->toDateString());
+    expect($ends)->toBe(\App\Support\Tz::now()->startOfDay()->addMonths(12)->toDateString());
+    expect($this->postJson("/api/admin/cabinets/$ulid/renew", ['months' => 12])->json('ends_on'))->toBe(\App\Support\Tz::now()->startOfDay()->addMonths(24)->toDateString());
 
     $this->patchJson("/api/admin/cabinets/$ulid/status", ['status' => 'suspended'])->assertOk();
     app()->forgetScopedInstances();

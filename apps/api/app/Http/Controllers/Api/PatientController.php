@@ -115,7 +115,7 @@ class PatientController extends Controller
         $data = $request->validate([
             'first_name' => "$req|string|max:80", 'last_name' => "$req|string|max:80",
             'first_name_ar' => 'nullable|string|max:80', 'last_name_ar' => 'nullable|string|max:80',
-            'sex' => 'nullable|in:male,female', 'birth_date' => 'nullable|date|after:1900-01-01|before_or_equal:today',
+            'sex' => 'nullable|in:male,female', 'birth_date' => 'nullable|date|after:1900-01-01|before_or_equal:'.Tz::now()->toDateString(),
             'cin' => ['nullable', 'string', 'regex:/^[A-Za-z]{1,2}\s?\d{3,7}$/'],
             'phone' => 'nullable|string|max:30', 'phone_secondary' => 'nullable|string|max:30', 'email' => 'nullable|email|max:190',
             'preferred_locale' => 'nullable|in:fr,ar', 'address' => 'nullable|string|max:255', 'city_id' => 'nullable|exists:cities,id',

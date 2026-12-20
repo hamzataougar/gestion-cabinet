@@ -45,7 +45,7 @@ class AdminController extends Controller
                     'owner' => $o ? ['name' => trim("$o->first_name $o->last_name"), 'email' => $o->email, 'two_factor' => (bool) $o->two_factor_confirmed_at] : null,
                     'pending_invitation' => ! $o && isset($invites[$c->id]) ? ['email' => $invites[$c->id]->email, 'expires_at' => $invites[$c->id]->expires_at] : null,
                     'license' => $licenses[$c->id] ?? null,
-                    'contract' => $contract ? ['ends_on' => $contract->ends_on, 'expired' => $contract->ends_on < today()->toDateString()] : null,
+                    'contract' => $contract ? ['ends_on' => $contract->ends_on, 'expired' => $contract->ends_on < \App\Support\Tz::now()->startOfDay()->toDateString()] : null,
                     'site' => $site ? ['status' => $site->status, 'url' => 'http://'.$site->hostname] : null,
                     'last_login_at' => $lastLogin[$c->id] ?? null,
                     'appointments_30d' => (int) ($appts[$c->id] ?? 0),
@@ -100,13 +100,13 @@ class AdminController extends Controller
         $cabinet = $this->cabinet($ulid);
         $data = $request->validate(['months' => 'required|integer|min:1|max:36']);
         $contract = DB::table('service_contracts')->where('cabinet_id', $cabinet->id)->orderByDesc('ends_on')->first();
-        $from = $contract && $contract->ends_on >= today()->toDateString() ? \Carbon\Carbon::parse($contract->ends_on) : today();
+        $from = $contract && $contract->ends_on >= \App\Support\Tz::now()->startOfDay()->toDateString() ? \Carbon\Carbon::parse($contract->ends_on) : \App\Support\Tz::now()->startOfDay();
         $ends = $from->copy()->addMonths((int) $data['months'])->toDateString();
         if ($contract) {
             DB::table('service_contracts')->where('id', $contract->id)->update(['ends_on' => $ends, 'status' => 'active', 'updated_at' => now()]);
         } else {
             DB::table('service_contracts')->insert(['cabinet_id' => $cabinet->id, 'plan_id' => DB::table('plans')->where('code', 'annual_service')->value('id'),
-                'starts_on' => today()->toDateString(), 'ends_on' => $ends, 'status' => 'active', 'created_at' => now(), 'updated_at' => now()]);
+                'starts_on' => \App\Support\Tz::now()->startOfDay()->toDateString(), 'ends_on' => $ends, 'status' => 'active', 'created_at' => now(), 'updated_at' => now()]);
         }
         Audit::log('update', $cabinet, null, ['contract_ends_on' => $ends]);
 

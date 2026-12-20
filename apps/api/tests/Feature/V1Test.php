@@ -321,3 +321,11 @@ it('accepte une demande sans code, toujours à confirmer par le cabinet', functi
     Sanctum::actingAs($this->b->secretary);
     $this->getJson('/api/appointments/pending')->assertJsonPath('0.phone_verified', false);
 });
+
+it('accepte la date du jour marocaine même quand il est encore la veille en UTC', function () {
+    $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-20 23:30', 'UTC')); // 00:30 le 21 à Casablanca
+    Sanctum::actingAs($this->a->doctor);
+    $this->post("{$this->purl}/files", ['file' => pdfFile(), 'type' => 'imaging', 'document_date' => '2026-12-21'], ['Accept' => 'application/json'])->assertCreated();
+    $this->patchJson($this->purl, ['birth_date' => '2026-12-21'])->assertOk();
+    $this->patchJson($this->purl, ['birth_date' => '2026-12-22'])->assertJsonValidationErrors(['birth_date']);
+});

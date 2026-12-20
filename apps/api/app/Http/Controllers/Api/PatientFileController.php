@@ -32,7 +32,7 @@ class PatientFileController extends Controller
     {
         $data = $request->validate([
             'file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp|max:15360', 'type' => 'required|in:'.implode(',', self::TYPES),
-            'title' => 'nullable|string|max:200', 'document_date' => 'nullable|date|before_or_equal:today', 'consultation' => 'nullable|string',
+            'title' => 'nullable|string|max:200', 'document_date' => 'nullable|date|before_or_equal:'.Tz::now()->toDateString(), 'consultation' => 'nullable|string',
         ], ['file.mimes' => 'Formats acceptés : PDF, JPG, PNG ou WebP.', 'file.max' => 'Le fichier dépasse 15 Mo.', 'file.uploaded' => 'Le fichier dépasse 15 Mo.']);
         $file = $request->file('file');
         $mime = $file->getMimeType(); // lu dans le contenu, pas dans le nom du fichier

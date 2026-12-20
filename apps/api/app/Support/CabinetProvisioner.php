@@ -126,11 +126,11 @@ class CabinetProvisioner
     {
         $plans = DB::table('plans')->pluck('id', 'code');
         $license = DB::table('plans')->where('code', $data['license_plan'])->first();
-        DB::table('licenses')->insert(['cabinet_id' => $cabinet->id, 'plan_id' => $license->id, 'purchased_on' => today()->toDateString(),
+        DB::table('licenses')->insert(['cabinet_id' => $cabinet->id, 'plan_id' => $license->id, 'purchased_on' => \App\Support\Tz::now()->startOfDay()->toDateString(),
             'price_paid' => $data['price_paid'], 'max_practitioners' => json_decode($license->limits ?? '{}', true)['max_practitioners'] ?? 1,
             'notes' => $data['notes'] ?? null, 'created_at' => now()]);
         DB::table('service_contracts')->insert(['cabinet_id' => $cabinet->id, 'plan_id' => $plans['annual_service'],
-            'starts_on' => today()->toDateString(), 'ends_on' => today()->addMonths((int) $data['contract_months'])->toDateString(),
+            'starts_on' => \App\Support\Tz::now()->startOfDay()->toDateString(), 'ends_on' => \App\Support\Tz::now()->startOfDay()->addMonths((int) $data['contract_months'])->toDateString(),
             'status' => 'active', 'created_at' => now(), 'updated_at' => now()]);
         if ((int) $data['credits'] > 0) {
             $this->addCredits($cabinet, (int) $data['credits'], 'bonus', $admin);
