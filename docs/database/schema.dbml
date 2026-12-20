@@ -1,0 +1,1348 @@
+// Tabib Pro — schéma de base de données v1
+// Format DBML : coller dans https://dbdiagram.io pour obtenir le diagramme.
+// Conventions : voir schema.md. Tous les montants sont en MAD, decimal(12,2).
+// [T] = table d'un cabinet : porte cabinet_id et passe par le filtre automatique par cabinet.
+// [E] = colonne chiffrée par Laravel (cast "encrypted"), stockée en text, non recherchable.
+// Clés étrangères composées : les tables médicales et financières qui pointent vers patients
+// utilisent (cabinet_id, patient_id) -> patients(cabinet_id, id) dans les migrations (voir schema.md § 2).
+// Le DBML ne montre que la relation simple, pour garder le diagramme lisible.
+
+Project tabib_pro {
+  database_type: 'MySQL'
+  Note: 'Tabib Pro v1 — site du médecin + tableau de bord du cabinet (Maroc)'
+}
+
+//////////////////////////////////////////////////////////////
+// ÉNUMÉRATIONS
+//////////////////////////////////////////////////////////////
+
+Enum cabinet_status {
+  trial
+  active
+  suspended
+  archived
+}
+Enum member_status {
+  invited
+  active
+  disabled
+}
+Enum sex {
+  male
+  female
+}
+Enum appointment_status {
+  pending
+  confirmed
+  arrived
+  in_consultation
+  done
+  no_show
+  cancelled
+}
+Enum appointment_source {
+  desk
+  phone
+  online
+  whatsapp
+}
+Enum cancelled_by {
+  patient
+  cabinet
+  system
+}
+Enum exception_type {
+  holiday
+  absence
+  training
+  extra_opening
+}
+Enum history_type {
+  medical
+  surgical
+  family
+  allergy
+  gyneco_obstetric
+  lifestyle
+}
+Enum document_type {
+  lab_result
+  imaging
+  letter
+  report
+  other
+}
+Enum record_status {
+  draft
+  signed
+}
+Enum prescription_status {
+  draft
+  issued
+  cancelled
+}
+Enum doc_template_type {
+  certificate
+  sick_leave
+  referral_letter
+  imaging_request
+  lab_request
+  other
+}
+Enum invoice_status {
+  draft
+  issued
+  partially_paid
+  paid
+  cancelled
+}
+Enum payment_method {
+  cash
+  card
+  cheque
+  transfer
+  other
+}
+Enum channel {
+  whatsapp
+  sms
+  email
+}
+Enum message_direction {
+  outbound
+  inbound
+}
+Enum message_status {
+  queued
+  sent
+  delivered
+  read
+  failed
+  received
+}
+Enum credit_tx_type {
+  purchase
+  usage
+  refund
+  adjustment
+  bonus
+}
+Enum site_status {
+  draft
+  published
+  suspended
+}
+Enum domain_type {
+  subdomain
+  custom
+}
+Enum ssl_status {
+  pending
+  active
+  failed
+}
+Enum page_type {
+  home
+  about
+  services
+  team
+  blog_index
+  contact
+  custom
+}
+Enum publish_status {
+  draft
+  published
+}
+Enum contact_status {
+  new
+  read
+  archived
+}
+Enum plan_type {
+  license
+  annual_service
+  monthly_subscription
+  credit_pack
+  option
+}
+Enum contract_status {
+  active
+  grace
+  expired
+  cancelled
+}
+Enum billing_status {
+  draft
+  issued
+  paid
+  cancelled
+}
+Enum audit_action {
+  view
+  create
+  update
+  delete
+  export
+  print
+  login
+  login_failed
+}
+Enum consent_type {
+  data_processing
+  whatsapp
+  sms
+  email
+}
+
+//////////////////////////////////////////////////////////////
+// 1. RÉFÉRENTIELS COMMUNS (sans cabinet_id)
+//////////////////////////////////////////////////////////////
+
+Table regions {
+  id smallint [pk, increment]
+  name_fr varchar(100) [not null]
+  name_ar varchar(100) [not null]
+}
+
+Table cities {
+  id int [pk, increment]
+  region_id smallint [not null, ref: > regions.id]
+  name_fr varchar(100) [not null]
+  name_ar varchar(100) [not null]
+  indexes {
+    (region_id, name_fr)
+  }
+  Note: 'Reprend la table cities de Doctori, complétée en arabe et rattachée aux régions.'
+}
+
+Table specialties {
+  id smallint [pk, increment]
+  code varchar(40) [not null, unique]
+  name_fr varchar(120) [not null]
+  name_ar varchar(120) [not null]
+}
+
+Table insurers {
+  id smallint [pk, increment]
+  code varchar(30) [not null, unique, note: 'CNSS, CNOPS, FAR, …']
+  name varchar(150) [not null]
+  kind varchar(30) [not null, note: 'amo_public | mutuelle | assurance_privee']
+  is_active boolean [not null, default: true]
+}
+
+Table drugs {
+  id int [pk, increment]
+  official_code varchar(40) [unique, note: 'code de la liste officielle des médicaments']
+  name varchar(200) [not null, note: 'nom commercial']
+  dci varchar(200) [note: 'dénomination commune internationale']
+  dosage varchar(100)
+  form varchar(100) [note: 'comprimé, sirop, …']
+  presentation varchar(150)
+  public_price decimal(12,2) [note: 'PPV']
+  is_reimbursable boolean
+  laboratory varchar(150)
+  is_active boolean [not null, default: true]
+  source_version varchar(40) [note: 'version de la liste importée']
+  indexes {
+    (name, dci) [note: 'FULLTEXT (créé dans la migration)']
+    dci
+  }
+}
+
+Table site_templates {
+  id smallint [pk, increment]
+  code varchar(40) [not null, unique, note: 'serenite | sourire | famille | prestige']
+  name varchar(100) [not null]
+  default_theme json [not null]
+  default_pages json [not null, note: 'pages et blocs créés à l’ouverture d’un site']
+  is_active boolean [not null, default: true]
+}
+
+//////////////////////////////////////////////////////////////
+// 2. COMPTES, CABINETS, ÉQUIPE
+//////////////////////////////////////////////////////////////
+
+Table users {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  first_name varchar(80) [not null]
+  last_name varchar(80) [not null]
+  email varchar(190) [not null, unique]
+  phone varchar(30)
+  password varchar(255) [not null]
+  locale char(2) [not null, default: 'fr']
+  avatar_path varchar(255)
+  email_verified_at datetime
+  two_factor_secret text [note: '[E] Fortify']
+  two_factor_recovery_codes text [note: '[E]']
+  two_factor_confirmed_at datetime
+  is_platform_admin boolean [not null, default: false, note: 'équipe Tabib Pro']
+  last_login_at datetime
+  remember_token varchar(100)
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  Note: 'Comptes de connexion uniquement (équipe des cabinets). Les patients n’ont pas de compte en v1.'
+}
+
+Table cabinets {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  name varchar(150) [not null]
+  slug varchar(80) [not null, unique]
+  legal_name varchar(150)
+  ice varchar(20) [note: 'Identifiant commun de l’entreprise, pour la facturation']
+  address varchar(255)
+  city_id int [ref: > cities.id]
+  postal_code varchar(10)
+  phone varchar(30)
+  whatsapp_phone varchar(30)
+  email varchar(190)
+  latitude decimal(9,6)
+  longitude decimal(9,6)
+  logo_path varchar(255)
+  timezone varchar(40) [not null, default: 'Africa/Casablanca']
+  default_locale char(2) [not null, default: 'fr']
+  status cabinet_status [not null, default: 'trial']
+  trial_ends_at datetime
+  message_credit_balance int [not null, default: 0, note: 'cache ; la vérité est credit_transactions']
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  Note: 'Remplace la table settings de Doctori : un enregistrement par cabinet client.'
+}
+
+Table cabinet_settings {
+  cabinet_id bigint [pk, ref: - cabinets.id]
+  slot_minutes smallint [not null, default: 15, note: 'pas de la grille d’agenda']
+  invoice_prefix varchar(10) [not null, default: 'F']
+  invoice_next_number int [not null, default: 1]
+  prescription_layout json [note: 'en-tête, pied de page, cachet']
+  settings json [note: 'réglages secondaires, sans requête dessus']
+  updated_at datetime
+}
+
+Table cabinet_user {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id]
+  user_id bigint [not null, ref: > users.id]
+  job_title varchar(80)
+  is_owner boolean [not null, default: false]
+  status member_status [not null, default: 'invited']
+  joined_at datetime
+  created_at datetime
+  updated_at datetime
+  indexes {
+    (cabinet_id, user_id) [unique]
+  }
+  Note: 'Un utilisateur peut appartenir à plusieurs cabinets. Rôles : spatie/permission en mode équipes (team_id = cabinet_id) : owner, practitioner, secretary, nurse, accountant.'
+}
+
+Table invitations {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id]
+  email varchar(190) [not null]
+  role varchar(40) [not null]
+  token_hash char(64) [not null, unique]
+  invited_by bigint [ref: > users.id]
+  expires_at datetime [not null]
+  accepted_at datetime
+  created_at datetime
+}
+
+Table practitioners {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  user_id bigint [ref: > users.id, note: 'null si le médecin n’utilise pas l’application']
+  specialty_id smallint [ref: > specialties.id]
+  title varchar(10) [not null, default: 'Dr']
+  first_name varchar(80) [not null]
+  last_name varchar(80) [not null]
+  inpe varchar(20) [note: 'identifiant national des professionnels de santé']
+  order_number varchar(30) [note: 'n° d’inscription à l’Ordre']
+  signature_path varchar(255)
+  stamp_path varchar(255) [note: 'cachet']
+  agenda_color char(7)
+  default_fee decimal(12,2)
+  is_active boolean [not null, default: true]
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  indexes {
+    (cabinet_id, user_id) [unique]
+  }
+}
+
+Table practitioner_profiles {
+  practitioner_id bigint [pk, ref: - practitioners.id]
+  photo_path varchar(255)
+  bio_fr text
+  bio_ar text
+  education json [note: '[{diplome, etablissement, annee}]']
+  languages json [note: '["ar","fr","zgh"]']
+  updated_at datetime
+  Note: 'Présentation publique affichée sur le site du médecin.'
+}
+
+Table practitioner_insurer {
+  practitioner_id bigint [not null, ref: > practitioners.id]
+  insurer_id smallint [not null, ref: > insurers.id]
+  indexes {
+    (practitioner_id, insurer_id) [pk]
+  }
+  Note: 'Conventions affichées sur le site (CNSS, CNOPS, …).'
+}
+
+Table services {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  name_fr varchar(150) [not null]
+  name_ar varchar(150)
+  description_fr text
+  description_ar text
+  is_public boolean [not null, default: true, note: 'affiché sur le site']
+  sort_order smallint [not null, default: 0]
+  is_active boolean [not null, default: true]
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  Note: 'Remplace departements. Sert aussi pour la section « Consultations et soins » du site.'
+}
+
+Table practitioner_service {
+  practitioner_id bigint [not null, ref: > practitioners.id]
+  service_id bigint [not null, ref: > services.id]
+  indexes {
+    (practitioner_id, service_id) [pk]
+  }
+}
+
+//////////////////////////////////////////////////////////////
+// 3. AGENDA
+//////////////////////////////////////////////////////////////
+
+Table appointment_types {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  practitioner_id bigint [ref: > practitioners.id, note: 'null = tous les praticiens']
+  name_fr varchar(120) [not null]
+  name_ar varchar(120)
+  duration_minutes smallint [not null, default: 20]
+  color char(7)
+  default_price decimal(12,2)
+  is_bookable_online boolean [not null, default: false]
+  new_patients_only boolean [not null, default: false]
+  sort_order smallint [not null, default: 0]
+  is_active boolean [not null, default: true]
+  created_at datetime
+  updated_at datetime
+}
+
+Table schedules {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  practitioner_id bigint [not null, ref: > practitioners.id]
+  weekday tinyint [not null, note: '1 = lundi … 7 = dimanche']
+  start_time time [not null]
+  end_time time [not null]
+  valid_from date
+  valid_until date
+  created_at datetime
+  updated_at datetime
+  indexes {
+    (practitioner_id, weekday)
+  }
+  Note: 'Remplace programmes. Plusieurs plages par jour possibles (matin, après-midi).'
+}
+
+Table schedule_exceptions {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  practitioner_id bigint [ref: > practitioners.id, note: 'null = tout le cabinet']
+  type exception_type [not null]
+  starts_at datetime [not null]
+  ends_at datetime [not null]
+  reason varchar(255)
+  created_at datetime
+  updated_at datetime
+  indexes {
+    (cabinet_id, starts_at, ends_at)
+  }
+}
+
+Table online_booking_settings {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  practitioner_id bigint [not null, unique, ref: - practitioners.id]
+  is_enabled boolean [not null, default: false]
+  requires_confirmation boolean [not null, default: true, note: 'le cabinet valide chaque RDV en ligne']
+  min_notice_hours smallint [not null, default: 2]
+  max_days_ahead smallint [not null, default: 30]
+  cancellation_deadline_hours smallint [not null, default: 24]
+  allow_new_patients boolean [not null, default: true]
+  message_fr text
+  message_ar text
+  updated_at datetime
+}
+
+Table appointments {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  practitioner_id bigint [not null, ref: > practitioners.id]
+  patient_id bigint [not null, ref: > patients.id]
+  appointment_type_id bigint [ref: > appointment_types.id]
+  starts_at datetime [not null]
+  ends_at datetime [not null]
+  status appointment_status [not null, default: 'pending']
+  source appointment_source [not null, default: 'desk']
+  is_urgent boolean [not null, default: false]
+  patient_message varchar(500) [note: 'saisi par le patient en ligne']
+  internal_note text
+  checked_in_at datetime [note: 'arrivée en salle d’attente']
+  started_at datetime
+  completed_at datetime
+  cancelled_at datetime
+  cancelled_by cancelled_by
+  cancellation_reason varchar(255)
+  rescheduled_from_id bigint [ref: > appointments.id]
+  booked_by bigint [ref: > users.id, note: 'null si pris en ligne']
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  indexes {
+    (cabinet_id, practitioner_id, starts_at)
+    (cabinet_id, patient_id, starts_at)
+    (cabinet_id, status, starts_at)
+  }
+  Note: 'Remplace rdvs. Date et heure dans un seul champ. Pas de chevauchement par praticien : vérifié dans une transaction avec verrou (SELECT … FOR UPDATE).'
+}
+
+Table phone_verifications {
+  id bigint [pk, increment]
+  phone varchar(30) [not null]
+  code_hash char(64) [not null]
+  attempts tinyint [not null, default: 0]
+  expires_at datetime [not null]
+  verified_at datetime
+  created_at datetime
+  indexes {
+    (phone, created_at)
+  }
+  Note: 'Code à usage unique envoyé au patient qui réserve en ligne, contre les faux rendez-vous.'
+}
+
+//////////////////////////////////////////////////////////////
+// 4. PATIENTS
+//////////////////////////////////////////////////////////////
+
+Table patients {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  file_number varchar(20) [not null, note: 'n° de dossier, unique dans le cabinet']
+  first_name varchar(80) [not null]
+  last_name varchar(80) [not null]
+  first_name_ar varchar(80)
+  last_name_ar varchar(80)
+  sex sex
+  birth_date date
+  cin text [note: '[E] carte d’identité nationale']
+  cin_hash char(64) [note: 'empreinte pour retrouver un patient par CIN sans déchiffrer']
+  phone varchar(30)
+  phone_secondary varchar(30)
+  email varchar(190)
+  preferred_locale char(2) [not null, default: 'fr']
+  address varchar(255)
+  city_id int [ref: > cities.id]
+  profession varchar(100)
+  blood_group varchar(3)
+  emergency_contact_name varchar(150)
+  emergency_contact_phone varchar(30)
+  referring_doctor varchar(150)
+  notes text [note: '[E]']
+  source appointment_source [not null, default: 'desk']
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  indexes {
+    (cabinet_id, file_number) [unique]
+    (cabinet_id, id) [unique, note: 'cible des clés étrangères composées']
+    (cabinet_id, last_name, first_name)
+    (cabinet_id, phone)
+    (cabinet_id, cin_hash)
+    (first_name, last_name, first_name_ar, last_name_ar) [note: 'FULLTEXT (créé dans la migration)']
+  }
+  Note: 'Fiche patient séparée des comptes utilisateurs. Le nom et le téléphone restent en clair pour la recherche ; le disque et la base sont chiffrés au repos.'
+}
+
+Table patient_insurances {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  insurer_id smallint [not null, ref: > insurers.id]
+  membership_number varchar(50) [note: 'n° d’immatriculation']
+  relation varchar(20) [not null, default: 'self', note: 'self | spouse | child']
+  insured_name varchar(150) [note: 'assuré principal si ayant droit']
+  valid_until date
+  is_primary boolean [not null, default: true]
+  created_at datetime
+  updated_at datetime
+}
+
+Table consents {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  type consent_type [not null]
+  given_at datetime [not null]
+  withdrawn_at datetime
+  collected_via varchar(30) [note: 'desk | online | whatsapp']
+  proof varchar(255) [note: 'texte accepté ou référence']
+  created_at datetime
+  Note: 'Preuve du consentement du patient (loi 09-08) et de son accord pour les rappels.'
+}
+
+//////////////////////////////////////////////////////////////
+// 5. DOSSIER MÉDICAL
+//////////////////////////////////////////////////////////////
+
+Table consultations {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  practitioner_id bigint [not null, ref: > practitioners.id]
+  appointment_id bigint [unique, ref: - appointments.id]
+  started_at datetime [not null]
+  ended_at datetime
+  reason varchar(255) [note: 'motif']
+  history text [note: '[E] histoire de la maladie']
+  examination text [note: '[E] examen clinique']
+  diagnosis text [note: '[E]']
+  diagnosis_codes json [note: 'codes CIM-10, optionnel']
+  plan text [note: '[E] conduite à tenir']
+  private_note text [note: '[E] visible du seul praticien']
+  status record_status [not null, default: 'draft']
+  signed_at datetime
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  indexes {
+    (cabinet_id, patient_id, started_at)
+  }
+}
+
+Table medical_histories {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  type history_type [not null]
+  label varchar(200) [not null, note: 'ex. « Pénicilline », « Appendicectomie »']
+  details text [note: '[E]']
+  severity varchar(20) [note: 'pour les allergies : mild | moderate | severe']
+  started_on date
+  ended_on date
+  is_active boolean [not null, default: true]
+  recorded_by bigint [ref: > users.id]
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  indexes {
+    (cabinet_id, patient_id, type)
+  }
+  Note: 'Les allergies actives sont affichées en permanence en haut de la fiche patient.'
+}
+
+Table vital_signs {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  consultation_id bigint [ref: > consultations.id]
+  measured_at datetime [not null]
+  weight_kg decimal(5,2)
+  height_cm decimal(5,1)
+  systolic smallint
+  diastolic smallint
+  heart_rate smallint
+  temperature_c decimal(4,1)
+  spo2 tinyint
+  glycemia_g_l decimal(4,2)
+  head_circumference_cm decimal(4,1) [note: 'pédiatrie']
+  recorded_by bigint [ref: > users.id]
+  created_at datetime
+  indexes {
+    (cabinet_id, patient_id, measured_at)
+  }
+}
+
+Table current_treatments {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  drug_id int [ref: > drugs.id]
+  label varchar(200) [not null]
+  dosage varchar(200)
+  started_on date
+  ended_on date
+  is_external boolean [not null, default: false, note: 'prescrit par un autre médecin']
+  created_at datetime
+  updated_at datetime
+}
+
+Table documents {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  consultation_id bigint [ref: > consultations.id]
+  type document_type [not null]
+  title varchar(200) [not null]
+  document_date date
+  disk varchar(30) [not null]
+  path varchar(255) [not null, note: 'fichier chiffré, jamais servi en accès direct']
+  mime_type varchar(100) [not null]
+  size_bytes bigint [not null]
+  checksum char(64) [not null]
+  uploaded_by bigint [ref: > users.id]
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  indexes {
+    (cabinet_id, patient_id, document_date)
+  }
+}
+
+//////////////////////////////////////////////////////////////
+// 6. ORDONNANCES ET DOCUMENTS MÉDICAUX
+//////////////////////////////////////////////////////////////
+
+Table prescriptions {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  practitioner_id bigint [not null, ref: > practitioners.id]
+  consultation_id bigint [ref: > consultations.id]
+  issued_on date [not null]
+  notes text
+  status prescription_status [not null, default: 'draft']
+  verification_code char(12) [unique, note: 'affiché en QR code sur le PDF']
+  pdf_path varchar(255)
+  sent_at datetime
+  sent_via channel
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  indexes {
+    (cabinet_id, patient_id, issued_on)
+  }
+  Note: 'Remplace ordonnances.'
+}
+
+Table prescription_items {
+  id bigint [pk, increment]
+  prescription_id bigint [not null, ref: > prescriptions.id]
+  drug_id int [ref: > drugs.id]
+  drug_label varchar(255) [not null, note: 'copie du nom au moment de la prescription']
+  dosage varchar(255) [note: 'posologie : « 1 comprimé matin et soir »']
+  duration_days smallint
+  quantity varchar(50) [note: '« 2 boîtes »']
+  instructions varchar(500)
+  is_substitutable boolean [not null, default: true]
+  sort_order smallint [not null, default: 0]
+  Note: 'Remplace medicaments.'
+}
+
+Table prescription_templates {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  practitioner_id bigint [ref: > practitioners.id, note: 'null = partagé dans le cabinet']
+  name varchar(150) [not null, note: '« Angine adulte »']
+  items json [not null]
+  created_at datetime
+  updated_at datetime
+}
+
+Table document_templates {
+  id bigint [pk, increment]
+  cabinet_id bigint [ref: > cabinets.id, note: 'null = modèle fourni par Tabib Pro']
+  type doc_template_type [not null]
+  name varchar(150) [not null]
+  locale char(2) [not null, default: 'fr']
+  body longtext [not null, note: 'texte avec variables {{patient.nom}}, {{date}}, …']
+  created_at datetime
+  updated_at datetime
+}
+
+Table generated_documents {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  practitioner_id bigint [not null, ref: > practitioners.id]
+  consultation_id bigint [ref: > consultations.id]
+  document_template_id bigint [ref: > document_templates.id]
+  type doc_template_type [not null]
+  content longtext [not null, note: '[E] texte final, figé']
+  issued_on date [not null]
+  verification_code char(12) [unique]
+  pdf_path varchar(255)
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  Note: 'Certificats, arrêts de travail, lettres d’orientation.'
+}
+
+//////////////////////////////////////////////////////////////
+// 7. FACTURATION DU CABINET (cabinet → patient)
+//////////////////////////////////////////////////////////////
+
+Table acts {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  code varchar(30)
+  nomenclature_code varchar(30) [note: 'code NGAP si applicable']
+  name varchar(200) [not null]
+  price decimal(12,2) [not null]
+  is_active boolean [not null, default: true]
+  created_at datetime
+  updated_at datetime
+}
+
+Table invoices {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  number varchar(30) [not null, note: 'numérotation continue par cabinet']
+  patient_id bigint [not null, ref: > patients.id]
+  practitioner_id bigint [ref: > practitioners.id]
+  appointment_id bigint [ref: > appointments.id]
+  consultation_id bigint [ref: > consultations.id]
+  insurer_id smallint [ref: > insurers.id]
+  issued_on date [not null]
+  due_on date
+  subtotal decimal(12,2) [not null]
+  discount_amount decimal(12,2) [not null, default: 0]
+  total decimal(12,2) [not null]
+  amount_paid decimal(12,2) [not null, default: 0]
+  status invoice_status [not null, default: 'draft']
+  notes text
+  pdf_path varchar(255)
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  indexes {
+    (cabinet_id, number) [unique]
+    (cabinet_id, status, issued_on)
+    (cabinet_id, patient_id)
+  }
+  Note: 'Tous les montants sont recalculés par le serveur à partir des lignes ; jamais repris du navigateur.'
+}
+
+Table invoice_items {
+  id bigint [pk, increment]
+  invoice_id bigint [not null, ref: > invoices.id]
+  act_id bigint [ref: > acts.id]
+  label varchar(255) [not null]
+  quantity decimal(8,2) [not null, default: 1]
+  unit_price decimal(12,2) [not null]
+  discount decimal(12,2) [not null, default: 0]
+  total decimal(12,2) [not null]
+  sort_order smallint [not null, default: 0]
+  Note: 'Remplace traitements.'
+}
+
+Table daily_closings {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  date date [not null]
+  expected_cash decimal(12,2) [not null]
+  counted_cash decimal(12,2)
+  totals_by_method json [not null]
+  closed_by bigint [ref: > users.id]
+  closed_at datetime
+  notes text
+  indexes {
+    (cabinet_id, date) [unique]
+  }
+}
+
+Table payments {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  invoice_id bigint [not null, ref: > invoices.id]
+  amount decimal(12,2) [not null]
+  method payment_method [not null]
+  paid_at datetime [not null]
+  reference varchar(100) [note: 'n° de chèque, de transaction']
+  received_by bigint [ref: > users.id]
+  daily_closing_id bigint [ref: > daily_closings.id]
+  created_at datetime
+  indexes {
+    (cabinet_id, paid_at)
+  }
+}
+
+Table amo_claims {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [not null, ref: > patients.id]
+  patient_insurance_id bigint [ref: > patient_insurances.id]
+  invoice_id bigint [ref: > invoices.id]
+  consultation_id bigint [ref: > consultations.id]
+  form_data json [not null, note: 'champs de la feuille de soins']
+  pdf_path varchar(255)
+  status varchar(20) [not null, default: 'prepared', note: 'prepared | given_to_patient']
+  created_at datetime
+  updated_at datetime
+  Note: 'Feuilles de soins CNSS / CNOPS pré-remplies (étape 4).'
+}
+
+//////////////////////////////////////////////////////////////
+// 8. MESSAGES ET RAPPELS
+//////////////////////////////////////////////////////////////
+
+Table message_templates {
+  id bigint [pk, increment]
+  cabinet_id bigint [ref: > cabinets.id, note: 'null = modèle Tabib Pro']
+  template_key varchar(60) [not null, note: 'appointment_reminder, appointment_confirmed, …']
+  channel channel [not null]
+  locale char(2) [not null]
+  body text [not null]
+  provider_template_name varchar(100) [note: 'nom du modèle validé par WhatsApp']
+  created_at datetime
+  updated_at datetime
+  indexes {
+    (cabinet_id, template_key, channel, locale) [unique]
+  }
+}
+
+Table reminder_rules {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  channel channel [not null]
+  minutes_before int [not null, note: '1440 = la veille, 120 = 2 h avant']
+  template_key varchar(60) [not null]
+  is_active boolean [not null, default: true]
+}
+
+Table message_logs {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  patient_id bigint [ref: > patients.id]
+  appointment_id bigint [ref: > appointments.id]
+  direction message_direction [not null, default: 'outbound']
+  channel channel [not null]
+  recipient varchar(190) [not null]
+  template_key varchar(60)
+  provider varchar(40) [not null]
+  provider_message_id varchar(120)
+  status message_status [not null, default: 'queued']
+  error varchar(255)
+  credits_used smallint [not null, default: 0]
+  sent_at datetime
+  delivered_at datetime
+  read_at datetime
+  created_at datetime
+  updated_at datetime
+  indexes {
+    (cabinet_id, created_at)
+    provider_message_id
+  }
+  Note: 'Les réponses des patients (« 1 pour confirmer ») sont enregistrées en direction inbound.'
+}
+
+Table credit_transactions {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  type credit_tx_type [not null]
+  amount int [not null, note: 'positif = ajout, négatif = consommation']
+  balance_after int [not null]
+  message_log_id bigint [ref: > message_logs.id]
+  billing_invoice_id bigint [ref: > billing_invoices.id]
+  created_by bigint [ref: > users.id]
+  created_at datetime
+  indexes {
+    (cabinet_id, created_at)
+  }
+}
+
+//////////////////////////////////////////////////////////////
+// 9. SITE DU MÉDECIN
+//////////////////////////////////////////////////////////////
+
+Table sites {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, unique, ref: - cabinets.id, note: '[T] un site par cabinet']
+  site_template_id smallint [not null, ref: > site_templates.id]
+  status site_status [not null, default: 'draft']
+  locales json [not null, note: '["fr","ar"]']
+  default_locale char(2) [not null, default: 'fr']
+  theme json [not null, note: 'couleurs, polices, arrondis']
+  logo_media_id bigint [ref: > media.id]
+  favicon_media_id bigint [ref: > media.id]
+  seo_title varchar(70)
+  seo_description varchar(170)
+  google_business_url varchar(255)
+  current_version_id bigint [ref: > site_versions.id]
+  published_at datetime
+  created_at datetime
+  updated_at datetime
+}
+
+Table site_domains {
+  id bigint [pk, increment]
+  site_id bigint [not null, ref: > sites.id]
+  hostname varchar(190) [not null, unique, note: 'dr-bennani.tabibpro.ma ou dr-bennani.ma']
+  type domain_type [not null]
+  is_primary boolean [not null, default: false]
+  verification_token char(32)
+  verified_at datetime
+  ssl_status ssl_status [not null, default: 'pending']
+  ssl_checked_at datetime
+  created_at datetime
+  updated_at datetime
+  Note: 'L’application des sites retrouve le cabinet à partir du hostname (table lue à chaque requête, mise en cache).'
+}
+
+Table site_pages {
+  id bigint [pk, increment]
+  site_id bigint [not null, ref: > sites.id]
+  type page_type [not null]
+  slug varchar(120) [not null]
+  title_fr varchar(150) [not null]
+  title_ar varchar(150)
+  seo_title varchar(70)
+  seo_description varchar(170)
+  in_menu boolean [not null, default: true]
+  sort_order smallint [not null, default: 0]
+  is_published boolean [not null, default: true]
+  created_at datetime
+  updated_at datetime
+  indexes {
+    (site_id, slug) [unique]
+  }
+}
+
+Table site_blocks {
+  id bigint [pk, increment]
+  site_page_id bigint [not null, ref: > site_pages.id]
+  type varchar(40) [not null, note: 'hero, text, services, practitioner, faq, hours, map, booking, gallery, posts']
+  content json [not null, note: '{"fr": {…}, "ar": {…}}']
+  settings json
+  sort_order smallint [not null, default: 0]
+  is_visible boolean [not null, default: true]
+  created_at datetime
+  updated_at datetime
+  indexes {
+    (site_page_id, sort_order)
+  }
+  Note: 'Brouillon modifié dans « Mon site ». Le site public lit la dernière version publiée (site_versions).'
+}
+
+Table site_versions {
+  id bigint [pk, increment]
+  site_id bigint [not null, ref: > sites.id]
+  version int [not null]
+  snapshot json [not null, note: 'site complet figé : thème, pages, blocs']
+  published_by bigint [ref: > users.id]
+  published_at datetime [not null]
+  indexes {
+    (site_id, version) [unique]
+  }
+  Note: 'Permet de revenir à une version précédente en un clic.'
+}
+
+Table media {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  disk varchar(30) [not null]
+  path varchar(255) [not null]
+  mime_type varchar(100) [not null]
+  size_bytes bigint [not null]
+  width smallint
+  height smallint
+  alt_fr varchar(255)
+  alt_ar varchar(255)
+  uploaded_by bigint [ref: > users.id]
+  created_at datetime
+  deleted_at datetime
+  Note: 'Photothèque publique du site (remplace images). Jamais de document médical ici.'
+}
+
+Table post_categories {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  name_fr varchar(80) [not null]
+  name_ar varchar(80)
+  slug varchar(100) [not null]
+  indexes {
+    (cabinet_id, slug) [unique]
+  }
+  Note: 'Remplace categories.'
+}
+
+Table posts {
+  id bigint [pk, increment]
+  ulid char(26) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  author_id bigint [ref: > practitioners.id]
+  post_category_id bigint [ref: > post_categories.id]
+  locale char(2) [not null, default: 'fr']
+  title varchar(200) [not null]
+  slug varchar(220) [not null]
+  excerpt varchar(300)
+  body longtext [not null]
+  cover_media_id bigint [ref: > media.id]
+  reading_minutes tinyint
+  status publish_status [not null, default: 'draft']
+  published_at datetime
+  seo_title varchar(70)
+  seo_description varchar(170)
+  created_at datetime
+  updated_at datetime
+  deleted_at datetime
+  indexes {
+    (cabinet_id, locale, slug) [unique]
+    (cabinet_id, status, published_at)
+  }
+  Note: 'Conseils santé du médecin. Remplace posts de Doctori.'
+}
+
+Table faqs {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  question_fr varchar(255) [not null]
+  answer_fr text [not null]
+  question_ar varchar(255)
+  answer_ar text
+  sort_order smallint [not null, default: 0]
+  is_published boolean [not null, default: true]
+}
+
+Table contact_messages {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id, note: '[T]']
+  site_id bigint [not null, ref: > sites.id]
+  name varchar(150) [not null]
+  email varchar(190)
+  phone varchar(30)
+  subject varchar(150)
+  message text [not null]
+  status contact_status [not null, default: 'new']
+  ip_hash char(64) [note: 'anti-spam, sans garder l’adresse IP']
+  read_by bigint [ref: > users.id]
+  read_at datetime
+  created_at datetime
+  indexes {
+    (cabinet_id, status, created_at)
+  }
+}
+
+Table site_analytics_daily {
+  id bigint [pk, increment]
+  site_id bigint [not null, ref: > sites.id]
+  date date [not null]
+  page_views int [not null, default: 0]
+  visitors int [not null, default: 0, note: 'comptés sans cookie (empreinte journalière anonyme)']
+  booking_started int [not null, default: 0]
+  booking_completed int [not null, default: 0]
+  phone_clicks int [not null, default: 0]
+  whatsapp_clicks int [not null, default: 0]
+  indexes {
+    (site_id, date) [unique]
+  }
+  Note: 'Les événements bruts passent par Redis et sont regroupés chaque nuit.'
+}
+
+//////////////////////////////////////////////////////////////
+// 10. COMMERCIAL TABIB PRO (Tabib Pro → cabinet)
+//////////////////////////////////////////////////////////////
+
+Table plans {
+  id smallint [pk, increment]
+  code varchar(40) [not null, unique]
+  name varchar(100) [not null]
+  type plan_type [not null]
+  price decimal(12,2) [not null, note: 'HT']
+  period_months tinyint [note: '12 pour le forfait annuel, 1 pour le mensuel']
+  credits int [note: 'pour les packs de messages']
+  limits json [note: '{"max_practitioners": 3}']
+  is_active boolean [not null, default: true]
+}
+
+Table licenses {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id]
+  plan_id smallint [not null, ref: > plans.id]
+  purchased_on date [not null]
+  price_paid decimal(12,2) [not null]
+  max_practitioners smallint [not null]
+  billing_invoice_id bigint [ref: > billing_invoices.id]
+  notes text
+  created_at datetime
+  Note: 'Achat du logiciel, payé une fois.'
+}
+
+Table service_contracts {
+  id bigint [pk, increment]
+  cabinet_id bigint [not null, ref: > cabinets.id]
+  plan_id smallint [not null, ref: > plans.id, note: 'forfait annuel, abonnement mensuel ou option (domaine personnel)']
+  starts_on date [not null]
+  ends_on date [not null]
+  auto_renew boolean [not null, default: false]
+  status contract_status [not null, default: 'active']
+  last_reminder_at datetime
+  created_at datetime
+  updated_at datetime
+  indexes {
+    (status, ends_on)
+  }
+  Note: 'À l’échéance : rappels, puis période de grâce, puis site en mode limité (jamais de perte de données).'
+}
+
+Table billing_invoices {
+  id bigint [pk, increment]
+  number varchar(30) [not null, unique]
+  cabinet_id bigint [not null, ref: > cabinets.id]
+  issued_on date [not null]
+  due_on date
+  total_excl_tax decimal(12,2) [not null]
+  vat_rate decimal(4,2) [not null, default: 20]
+  vat_amount decimal(12,2) [not null]
+  total_incl_tax decimal(12,2) [not null]
+  status billing_status [not null, default: 'draft']
+  paid_at datetime
+  payment_method payment_method
+  payment_reference varchar(100)
+  pdf_path varchar(255)
+  created_at datetime
+  updated_at datetime
+}
+
+Table billing_invoice_items {
+  id bigint [pk, increment]
+  billing_invoice_id bigint [not null, ref: > billing_invoices.id]
+  plan_id smallint [ref: > plans.id]
+  label varchar(255) [not null]
+  quantity int [not null, default: 1]
+  unit_price decimal(12,2) [not null]
+  total decimal(12,2) [not null]
+}
+
+//////////////////////////////////////////////////////////////
+// 11. SÉCURITÉ ET TRAÇABILITÉ
+//////////////////////////////////////////////////////////////
+
+Table audit_logs {
+  id bigint [pk, increment]
+  cabinet_id bigint [ref: > cabinets.id]
+  user_id bigint [ref: > users.id]
+  action audit_action [not null]
+  subject_type varchar(60)
+  subject_id bigint
+  patient_id bigint [ref: > patients.id, note: 'pour répondre à « qui a consulté ce dossier ? »']
+  changes json [note: 'avant / après, sans les champs chiffrés en clair']
+  ip_address varchar(45)
+  user_agent varchar(255)
+  created_at datetime [not null]
+  indexes {
+    (cabinet_id, patient_id, created_at)
+    (cabinet_id, user_id, created_at)
+  }
+  Note: 'Écriture seule : aucune modification ni suppression par l’application.'
+}
+
+//////////////////////////////////////////////////////////////
+// GROUPES (pour le diagramme)
+//////////////////////////////////////////////////////////////
+
+TableGroup referentiels {
+  regions
+  cities
+  specialties
+  insurers
+  drugs
+  site_templates
+}
+TableGroup cabinets_equipe {
+  users
+  cabinets
+  cabinet_settings
+  cabinet_user
+  invitations
+  practitioners
+  practitioner_profiles
+  practitioner_insurer
+  services
+  practitioner_service
+}
+TableGroup agenda {
+  appointment_types
+  schedules
+  schedule_exceptions
+  online_booking_settings
+  appointments
+  phone_verifications
+}
+TableGroup patients_grp {
+  patients
+  patient_insurances
+  consents
+}
+TableGroup dossier_medical {
+  consultations
+  medical_histories
+  vital_signs
+  current_treatments
+  documents
+}
+TableGroup ordonnances_docs {
+  prescriptions
+  prescription_items
+  prescription_templates
+  document_templates
+  generated_documents
+}
+TableGroup facturation {
+  acts
+  invoices
+  invoice_items
+  payments
+  daily_closings
+  amo_claims
+}
+TableGroup messages {
+  message_templates
+  reminder_rules
+  message_logs
+  credit_transactions
+}
+TableGroup site_medecin {
+  sites
+  site_domains
+  site_pages
+  site_blocks
+  site_versions
+  media
+  post_categories
+  posts
+  faqs
+  contact_messages
+  site_analytics_daily
+}
+TableGroup commercial {
+  plans
+  licenses
+  service_contracts
+  billing_invoices
+  billing_invoice_items
+}
+TableGroup securite {
+  audit_logs
+}
