@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: Inter, "Noto Kufi Arabic", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: Fraunces, "Noto Naskh Arabic", Georgia, serif;
+  --color-ink: #12302C;
+  --color-ink-2: #1A3F3A;
+  --color-body: #3E544F;
+  --color-soft: #4B625D;
+  --color-mint: #F5F9F7;
+  --color-mint-2: #E3F0EC;
+  --color-mint-3: #DDEBE6;
+  --color-line: #DCE8E4;
+  --color-paper: #FFFFFC;
+  --color-sand: #E8E1D3;
+}
+
+/* Couleur principale propre à chaque médecin (thème du site). */
+:root { --primary: #1E6F65; }
+.bg-primary { background-color: var(--primary); }
+.text-primary { color: var(--primary); }
+.border-primary { border-color: var(--primary); }
+
+html { scroll-behavior: smooth; }
+body { @apply bg-mint text-ink font-sans antialiased; overflow-x: clip; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.prose-site p { margin: 0 0 1em; line-height: 1.75; }
+.prose-site h2 { font-family: var(--font-serif); font-size: 1.6rem; margin: 1.6em 0 .6em; }
+.prose-site ul { list-style: disc; padding-inline-start: 1.4em; margin-bottom: 1em; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
