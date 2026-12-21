@@ -3,7 +3,7 @@
 export UID := $(shell id -u)
 export GID := $(shell id -g)
 DC = docker compose
-PLAYWRIGHT = docker run --rm --network host -u $(UID):$(GID) -e HOME=/tmp -v $$PWD/e2e:/e2e -w /e2e mcr.microsoft.com/playwright:v1.49.1-noble
+PLAYWRIGHT = docker run --rm --network host -u $(UID):$(GID) -e HOME=/tmp -v $$PWD/e2e:/e2e -w /e2e mcr.microsoft.com/playwright:v1.66.1-noble
 PHP = $(DC) exec php
 
 .PHONY: install test-db up down restart logs ps fresh seed test artisan tinker dash-typecheck dash-build sh demo-reset checks videos
