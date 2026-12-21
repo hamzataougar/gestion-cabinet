@@ -114,7 +114,7 @@ Pour charger ou mettre à jour le référentiel des médicaments sans toucher au
 make test
 ```
 
-`make test` crée d'abord, si besoin, la base dédiée `tabibpro_test` : les tests ne touchent jamais aux données de démonstration. Résultat attendu : **85 tests verts**.
+`make test` crée d'abord, si besoin, la base dédiée `tabibpro_test` : les tests ne touchent jamais aux données de démonstration. Résultat attendu : **86 tests verts**.
 
 Pour lancer un seul fichier ou un seul test :
 
@@ -179,7 +179,7 @@ docs/            schéma de base (DBML + explications) et découpage du MVP
 - **Droits** : spatie/permission en mode équipes (équipe = cabinet). Rôles : titulaire, médecin, secrétariat, infirmier·e, comptable.
 - **Sites publics** : le site lit `/api/public/…` et garde les pages en cache. Chaque modification dans l'éditeur ou les paramètres appelle `SiteCache::flush()`, qui vide le cache Laravel puis demande à Next.js de régénérer (`POST /api/revalidate`, protégé par `SITES_REVALIDATE_SECRET`). Sur les domaines des médecins, nginx bloque `/api/` sauf `/api/public/`.
 - **Messages patients** : jamais de contenu médical. Les modèles n'utilisent que `{{1}}` prénom, `{{2}}` date en toutes lettres et `{{3}}` nom du cabinet. Les crédits sont réservés avant l'envoi et rendus en cas d'échec.
-- **Heures** stockées en UTC, affichées en `Africa/Casablanca`. Montants en `decimal(12,2)`, en MAD.
+- **Heures** stockées en UTC, affichées en `Africa/Casablanca`. Le Maroc est à UTC+0 depuis le 20 septembre 2026 (décret n° 2.26.530) : l'image PHP installe l'extension `timezonedb` pour avoir une base des fuseaux à jour, et les dates des messages sont converties par PHP avant d'être mises en forme par ICU. Montants en `decimal(12,2)`, en MAD.
 
 ## Back-office (équipe Tabib Pro)
 

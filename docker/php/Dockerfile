@@ -8,6 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j$(nproc) pdo_mysql intl zip bcmath gd pcntl opcache \
     && pecl install redis && docker-php-ext-enable redis \
+    # Base des fuseaux horaires à jour (le Maroc est passé à UTC+0 le 20 septembre 2026) : celle livrée avec PHP peut dater.
+    && pecl install timezonedb && docker-php-ext-enable timezonedb \
     && apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/pear
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer

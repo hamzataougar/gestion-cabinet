@@ -130,3 +130,11 @@ it('isole les cabinets et les rôles', function () {
     $this->getJson('/api/appointments/contacts')->assertOk();
     $this->patchJson("/api/appointments/{$a->ulid}/contact", ['outcome' => 'confirmed'])->assertForbidden();
 });
+
+it('suit l’heure légale du Maroc : UTC+1 jusqu’au 20 septembre 2026, UTC+0 ensuite', function () {
+    $summer = ($this->rdv)('2026-09-10 09:30');
+    $winter = ($this->rdv)('2026-12-21 09:30');
+    expect($summer->starts_at->format('H:i'))->toBe('08:30')->and($winter->starts_at->format('H:i'))->toBe('09:30'); // stockés en UTC
+    $text = fn ($a) => app(\App\Messaging\Messenger::class)->params($a->fresh('patient'), $this->c->cabinet)[1];
+    expect($text($summer))->toBe('jeudi 10 septembre à 09:30')->and($text($winter))->toBe('lundi 21 décembre à 09:30');
+});

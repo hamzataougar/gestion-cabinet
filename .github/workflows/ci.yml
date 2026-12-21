@@ -37,7 +37,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.4"
-          extensions: gd, intl, pdo_mysql, bcmath, zip
+          extensions: gd, intl, pdo_mysql, bcmath, zip, timezonedb
           coverage: none
       - uses: actions/cache@v4
         with:

@@ -55,10 +55,13 @@ class Messenger
     /** Paramètres {{1}} prénom, {{2}} date et heure en toutes lettres, {{3}} cabinet. */
     public function params(Appointment $a, Cabinet $cabinet, string $locale = 'fr'): array
     {
+        // Conversion par PHP (base des fuseaux à jour : le Maroc est à UTC+0 depuis le 20/09/2026), puis mise en forme
+        // par ICU avec un décalage fixe : la base d'ICU livrée par le système peut être plus ancienne que celle de PHP.
+        $local = $a->starts_at->toDateTimeImmutable()->setTimezone(new \DateTimeZone($cabinet->timezone ?? 'Africa/Casablanca'));
         $fmt = new \IntlDateFormatter($locale === 'ar' ? 'ar-MA@numbers=latn' : 'fr_FR', \IntlDateFormatter::FULL, \IntlDateFormatter::FULL,
-            $cabinet->timezone ?? 'Africa/Casablanca', null, $locale === 'ar' ? 'EEEE d MMMM، HH:mm' : "EEEE d MMMM 'à' HH:mm");
+            \IntlTimeZone::createTimeZone('GMT'.$local->format('P')), null, $locale === 'ar' ? 'EEEE d MMMM، HH:mm' : "EEEE d MMMM 'à' HH:mm");
 
-        return [$a->patient->first_name, $fmt->format($a->starts_at->toDateTimeImmutable()), $cabinet->name];
+        return [$a->patient->first_name, $fmt->format($local), $cabinet->name];
     }
 
     public static function render(string $body, array $params): string
