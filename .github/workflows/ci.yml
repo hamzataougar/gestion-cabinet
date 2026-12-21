@@ -46,7 +46,14 @@ jobs:
       - run: composer install --no-interaction --prefer-dist --no-progress
       - run: cp .env.example .env && php artisan key:generate
       - run: composer audit
-      - run: php artisan test --compact
+      - run: php artisan test --compact --log-junit junit.xml
+      - name: Signaler les tests en échec
+        if: failure()
+        run: |
+          php -r '$x = @simplexml_load_file("junit.xml"); if (! $x) exit;
+          foreach ($x->xpath("//testcase[failure or error]") as $t) { $f = $t->failure ?: $t->error;
+          $msg = str_replace(["%", "\r", "\n"], ["%25", "%0D", "%0A"], substr((string) $f, 0, 3000));
+          echo "::error file=apps/api/".preg_replace("#^.*/apps/api/#", "", (string) $t["file"]).",line=".(int) $t["line"]."::".$t["name"]."%0A".$msg."\n"; }'
 
   front:
     name: ${{ matrix.app }} (typecheck · build)
